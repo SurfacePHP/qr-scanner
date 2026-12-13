@@ -1,21 +1,40 @@
-# SurfacePHP QR Scanner
+<p align="center">
+  <a href="https://github.com/SurfacePHP/surface"><img src="docs/banner.svg" alt="SurfacePHP QR Scanner" width="100%"></a>
+</p>
 
-Android plugin for one-shot camera scans. Requires the SurfacePHP Android
-builder with `zxing-core` library support. Install `surfacephp/qr-scanner`
-from the private Composer repository and rebuild your APK.
+<p align="center"><strong>Scan QR codes and barcodes locally with the Android camera.</strong></p>
+
+<p align="center">
+  <a href="#installation">Installation</a> ·
+  <a href="#usage">Usage</a> ·
+  <a href="src/QrScanner.php">PHP API</a> ·
+  <a href="https://github.com/SurfacePHP/surface/blob/main/docs/plugins.md">Plugin guide</a> ·
+  <a href="LICENSE">MIT</a>
+</p>
+
+## Installation
+
+```sh
+composer require surfacephp/qr-scanner
+```
+
+Rebuild your Android app (API 33+).
+
+## Usage
+
+Enable barcode formats such as EAN-13 and Code 128 alongside QR codes:
 
 ```php
 use Surface\QrScanner\QrScanner;
 
-QrScanner::scan()->then(
-    static function (?string $text) use ($result): void {
-        $result->set($text ?? 'Cancelled');
-    },
-    static function (Throwable $error) use ($result): void {
-        $result->set($error->getMessage());
-    },
+QrScanner::scan(includeBarcodes: true)->then(
+    fn (?string $text) => print $text ?? 'Cancelled',
+    fn (Throwable $error) => error_log($error->getMessage()),
 );
 ```
+
+<details>
+<summary>API notes and limitations</summary>
 
 `scan()` reads QR only. `scan(includeBarcodes: true)` also accepts ZXing
 formats such as Code 128 and EAN-13. Both return a `NativeRequest`.
@@ -32,3 +51,5 @@ out="$(mktemp -d)"
 javac --release 8 -cp "$jar" -d "$out" android/Decoder.java tests/DecoderTest.java
 java -cp "$out:$jar" dev.surfacephp.plugins.scanner.DecoderTest
 ```
+
+</details>

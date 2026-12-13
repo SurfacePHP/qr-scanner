@@ -5,6 +5,10 @@
 <p align="center"><strong>Scan QR codes and barcodes locally with the Android camera.</strong></p>
 
 <p align="center">
+  <a href="https://packagist.org/packages/surfacephp/qr-scanner"><img alt="Packagist downloads" src="https://img.shields.io/packagist/dt/surfacephp/qr-scanner?style=flat-square&amp;logo=packagist"></a>
+</p>
+
+<p align="center">
   <a href="#installation">Installation</a> ·
   <a href="#usage">Usage</a> ·
   <a href="src/QrScanner.php">PHP API</a> ·

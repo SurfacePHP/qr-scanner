@@ -2,7 +2,7 @@
   <a href="https://github.com/SurfacePHP/surface"><img src="docs/banner.svg" alt="SurfacePHP QR Scanner" width="100%"></a>
 </p>
 
-<p align="center"><strong>Scan QR codes and barcodes locally with the Android camera.</strong></p>
+<p align="center"><strong>Scan QR codes and barcodes locally with the device camera.</strong></p>
 
 <p align="center">
   <a href="https://packagist.org/packages/surfacephp/qr-scanner"><img alt="Packagist downloads" src="https://img.shields.io/packagist/dt/surfacephp/qr-scanner?style=flat-square&amp;logo=packagist"></a>
@@ -18,6 +18,10 @@
 </p>
 
 ## Installation
+
+Android uses ZXing. The development iOS backend uses AVFoundation and
+requires a physical device, camera permission and `NSCameraUsageDescription`.
+It has not yet been verified on hardware. Cancelling the scanner returns `null`.
 
 ```sh
 composer require surfacephp/qr-scanner

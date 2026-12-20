@@ -66,3 +66,8 @@ java -cp "$out:$jar" dev.surfacephp.plugins.scanner.DecoderTest
 ## Sponsors
 
 **Fully funded by [Layeron](https://layeron.dev).** · [Open Collective](https://opencollective.com/surfacephp) · [Become a sponsor](https://github.com/SurfacePHP/surface#sponsors)
+
+
+## Desktop support
+
+Linux, macOS and Windows: scan a PNG or JPEG selected through a file dialog. This uses local decoding, no webcam or network. Install Zenity on Linux. Cancellation returns null.

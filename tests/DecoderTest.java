@@ -34,5 +34,11 @@ public final class DecoderTest {
                 || !value.equals(Decoder.read(rotated, h, w, true))) {
             throw new AssertionError("Barcode mode: " + format);
         }
+        if (format == BarcodeFormat.QR_CODE) {
+            for (int i = 0; i < frame.length; i++) frame[i] = (byte) ~frame[i];
+            if (!value.equals(Decoder.read(frame, w, h, false))) {
+                throw new AssertionError("Inverted terminal QR");
+            }
+        }
     }
 }

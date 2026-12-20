@@ -18,6 +18,7 @@ final class Decoder {
             hints.put(DecodeHintType.POSSIBLE_FORMATS, Collections.singletonList(BarcodeFormat.QR_CODE));
         }
         hints.put(DecodeHintType.TRY_HARDER, true);
+        hints.put(DecodeHintType.ALSO_INVERTED, true);
         PlanarYUVLuminanceSource source = new PlanarYUVLuminanceSource(
             frame, width, height, 0, 0, width, height, false);
         MultiFormatReader reader = new MultiFormatReader();

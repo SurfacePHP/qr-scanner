@@ -4,13 +4,26 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.pm.PackageManager;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.SurfaceTexture;
+import android.graphics.drawable.GradientDrawable;
 import android.hardware.Camera;
-import android.view.SurfaceHolder;
-import android.view.SurfaceView;
-import android.view.ViewGroup;
+import android.view.Gravity;
+import android.view.TextureView;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
+import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 import dev.surfacephp.app.SurfacePlugin;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -27,6 +40,68 @@ public final class QrScanner implements SurfacePlugin {
     private Dialog dialog;
     private Camera camera;
     private ExecutorService decoder;
+    private static final int MINT = 0xff64f5c1;
+    private int frameWidth, frameHeight;
+
+    private int dp(int value) {
+        return Math.round(value * activity.getResources().getDisplayMetrics().density);
+    }
+
+    private Button control(String title, View.OnClickListener listener) {
+        Button button = new Button(activity);
+        button.setText(title);
+        button.setTextSize(15);
+        button.setAllCaps(false);
+        button.setTextColor(Color.WHITE);
+        button.setPadding(dp(16), 0, dp(16), 0);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        GradientDrawable pill = new GradientDrawable();
+        pill.setCornerRadius(dp(26));
+        pill.setColor(0xe6212d38);
+        button.setBackground(pill);
+        button.setOnClickListener(listener);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(WRAP_CONTENT, dp(48));
+        params.setMargins(dp(4), 0, dp(4), 0);
+        button.setLayoutParams(params);
+        return button;
+    }
+
+    private View guide() {
+        final int radius = dp(22), corner = dp(40);
+        return new View(activity) {
+            final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            final Path mask = new Path();
+            final Path bracket = new Path();
+            @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+                float half = Math.min(w * .37f, Math.max(h * .2f, h / 2f - radius * 5));
+                RectF box = new RectF(w / 2f - half, h / 2f - half, w / 2f + half, h / 2f + half);
+                mask.reset();
+                mask.setFillType(Path.FillType.EVEN_ODD);
+                mask.addRect(0, 0, w, h, Path.Direction.CW);
+                mask.addRoundRect(box, radius, radius, Path.Direction.CW);
+                bracket.reset();
+                bracket.moveTo(box.left, box.top + corner);
+                bracket.arcTo(box.left, box.top, box.left + 2 * radius, box.top + 2 * radius, 180, 90, false);
+                bracket.lineTo(box.left + corner, box.top);
+            }
+            @Override protected void onDraw(Canvas canvas) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(0xaa060e18);
+                canvas.drawPath(mask, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeCap(Paint.Cap.ROUND);
+                paint.setStrokeWidth(Math.max(3, radius / 5f));
+                paint.setColor(MINT);
+                canvas.save();
+                for (int i = 0; i < 4; ++i) {
+                    canvas.drawPath(bracket, paint);
+                    canvas.rotate(90, getWidth() / 2f, getHeight() / 2f);
+                }
+                canvas.restore();
+            }
+        };
+    }
 
     @Override
     public void call(Activity activity, String operation, JSONObject payload, Consumer<JSONObject> complete) {
@@ -65,54 +140,84 @@ public final class QrScanner implements SurfacePlugin {
 
     private void open() {
         decoder = Executors.newSingleThreadExecutor();
-        dialog = new Dialog(activity);
+        dialog = new Dialog(activity, android.R.style.Theme_Material_NoActionBar);
         Dialog current = dialog;
-        dialog.setTitle("Scan code");
-        LinearLayout layout = new LinearLayout(activity);
-        layout.setOrientation(LinearLayout.VERTICAL);
+        Window window = dialog.getWindow();
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        window.setStatusBarColor(Color.BLACK);
+        window.setNavigationBarColor(Color.BLACK);
+        FrameLayout layout = new FrameLayout(activity);
+        layout.setBackgroundColor(Color.BLACK);
+        TextureView preview = new TextureView(activity);
+        layout.addView(preview, MATCH_PARENT, MATCH_PARENT);
+        layout.addView(guide(), MATCH_PARENT, MATCH_PARENT);
         TextView label = new TextView(activity);
         label.setText(includeBarcodes ? "Scan a QR code or barcode" : "Scan a QR code");
-        label.setPadding(24, 24, 24, 24);
-        layout.addView(label);
-        SurfaceView preview = new SurfaceView(activity);
-        layout.addView(preview, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        Button cancel = new Button(activity);
-        cancel.setText("Cancel");
-        cancel.setOnClickListener(view -> finish(true, null));
-        layout.addView(cancel);
-        preview.getHolder().addCallback(new SurfaceHolder.Callback() {
-            @Override public void surfaceCreated(SurfaceHolder holder) {
+        label.setTextColor(Color.WHITE);
+        label.setTextSize(22);
+        label.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        label.setGravity(Gravity.CENTER);
+        label.setPadding(dp(12), dp(24), dp(12), 0);
+        layout.addView(label, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP));
+        LinearLayout controls = new LinearLayout(activity);
+        controls.setGravity(Gravity.CENTER);
+        controls.setPadding(0, 0, 0, dp(24));
+        Button light = control("Flash", view -> toggleLight((Button) view));
+        Button zoom = control("1×", view -> toggleZoom((Button) view));
+        light.setVisibility(View.GONE);
+        zoom.setVisibility(View.GONE);
+        controls.addView(light);
+        controls.addView(zoom);
+        controls.addView(control("Cancel", view -> finish(true, null)));
+        layout.addView(controls, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM));
+        preview.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+            @Override public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
                 if (dialog != current) return;
                 try {
-                    camera = Camera.open();
+                    Camera.CameraInfo info = new Camera.CameraInfo();
+                    int id = 0;
+                    for (int i = 0; i < Camera.getNumberOfCameras(); i++) {
+                        Camera.getCameraInfo(i, info);
+                        if (info.facing == Camera.CameraInfo.CAMERA_FACING_BACK) { id = i; break; }
+                    }
+                    Camera.getCameraInfo(id, info);
+                    camera = Camera.open(id);
                     Camera.Parameters parameters = camera.getParameters();
                     Camera.Size selected = parameters.getPreviewSize();
+                    long best = Long.MAX_VALUE;
                     for (Camera.Size size : parameters.getSupportedPreviewSizes()) {
-                        if (size.width == 640 && size.height == 480) {
+                        long score = Math.abs(size.width - 1280) + Math.abs(size.height - 720);
+                        if (score < best) {
                             selected = size;
-                            break;
+                            best = score;
                         }
                     }
-                    parameters.setPreviewSize(selected.width, selected.height);
+                    frameWidth = selected.width;
+                    frameHeight = selected.height;
+                    parameters.setPreviewSize(frameWidth, frameHeight);
                     if (parameters.getSupportedFocusModes().contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE)) {
                         parameters.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);
                     }
                     camera.setParameters(parameters);
-                    Camera.CameraInfo info = new Camera.CameraInfo();
-                    Camera.getCameraInfo(0, info);
-                    int rotation = activity.getWindowManager().getDefaultDisplay().getRotation() * 90;
-                    camera.setDisplayOrientation((info.orientation - rotation + 360) % 360);
-                    camera.setPreviewDisplay(holder);
+                    light.setVisibility(parameters.getSupportedFlashModes() != null &&
+                        parameters.getSupportedFlashModes().contains(Camera.Parameters.FLASH_MODE_TORCH) ? View.VISIBLE : View.GONE);
+                    zoom.setVisibility(parameters.isZoomSupported() && parameters.getMaxZoom() > 0 ? View.VISIBLE : View.GONE);
+                    preview.setTag(info);
+                    fit(preview, width, height);
+                    camera.setPreviewTexture(surface);
                     camera.startPreview();
                     nextFrame();
                 } catch (Exception error) {
                     finish(false, "Camera is unavailable");
                 }
             }
-            @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {}
-            @Override public void surfaceDestroyed(SurfaceHolder holder) {
+            @Override public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int w, int h) {
+                if (dialog == current && camera != null) fit(preview, w, h);
+            }
+            @Override public void onSurfaceTextureUpdated(SurfaceTexture surface) {}
+            @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
                 if (dialog == current) releaseCamera();
+                return true;
             }
         });
         dialog.setContentView(layout);
@@ -120,7 +225,52 @@ public final class QrScanner implements SurfacePlugin {
             if (dialog == current) finish(true, null);
         });
         dialog.show();
-        dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        window.setLayout(MATCH_PARENT, MATCH_PARENT);
+    }
+
+    private void fit(TextureView preview, int width, int height) {
+        Camera.CameraInfo info = (Camera.CameraInfo) preview.getTag();
+        int rotation = activity.getWindowManager().getDefaultDisplay().getRotation() * 90;
+        int angle = info.facing == Camera.CameraInfo.CAMERA_FACING_FRONT
+            ? (360 - (info.orientation + rotation) % 360) % 360
+            : (info.orientation - rotation + 360) % 360;
+        camera.setDisplayOrientation(angle);
+        float ratio = angle % 180 == 0 ? (float) frameWidth / frameHeight : (float) frameHeight / frameWidth;
+        float scale = ratio * height / width;
+        Matrix matrix = new Matrix();
+        matrix.setScale(Math.max(1, scale), Math.max(1, 1 / scale), width / 2f, height / 2f);
+        preview.setTransform(matrix);
+    }
+
+    private void toggleLight(Button button) {
+        if (camera == null) return;
+        try {
+            Camera.Parameters p = camera.getParameters();
+            boolean enable = !Camera.Parameters.FLASH_MODE_TORCH.equals(p.getFlashMode());
+            p.setFlashMode(enable ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_OFF);
+            camera.setParameters(p);
+            button.setText(enable ? "Flash on" : "Flash");
+            button.setTextColor(enable ? MINT : Color.WHITE);
+        } catch (RuntimeException unavailable) {
+            button.setEnabled(false);
+        }
+    }
+
+    private void toggleZoom(Button button) {
+        if (camera == null) return;
+        try {
+            Camera.Parameters p = camera.getParameters();
+            int index = 0;
+            if (p.getZoom() == 0) {
+                while (index < p.getMaxZoom() && p.getZoomRatios().get(index) < 200) index++;
+            }
+            p.setZoom(index);
+            camera.setParameters(p);
+            button.setText(Math.round(p.getZoomRatios().get(index) / 100f) + "×");
+            button.setTextColor(index == 0 ? Color.WHITE : MINT);
+        } catch (RuntimeException unavailable) {
+            button.setEnabled(false);
+        }
     }
 
     private void nextFrame() {
@@ -130,10 +280,13 @@ public final class QrScanner implements SurfacePlugin {
             Consumer<JSONObject> session = pending;
             Activity host = activity;
             boolean allFormats = includeBarcodes;
-            Camera.Size size = source.getParameters().getPreviewSize();
-            byte[] frame = data.clone();
+            int width = frameWidth, height = frameHeight;
+            if (data == null || data.length < width * height) {
+                finish(false, "Camera frame unavailable");
+                return;
+            }
             decoder.execute(() -> {
-                String decoded = Decoder.read(frame, size.width, size.height, allFormats);
+                String decoded = Decoder.read(data, width, height, allFormats);
                 host.runOnUiThread(() -> {
                     if (pending != session || source != camera) return;
                     if (decoded != null) finish(true, decoded);

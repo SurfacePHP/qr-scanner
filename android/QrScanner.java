@@ -13,6 +13,8 @@ import android.graphics.RectF;
 import android.graphics.SurfaceTexture;
 import android.graphics.drawable.GradientDrawable;
 import android.hardware.Camera;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.TextureView;
 import android.view.View;
@@ -34,7 +36,10 @@ import org.json.JSONObject;
 @SuppressWarnings("deprecation")
 public final class QrScanner implements SurfacePlugin {
     private boolean includeBarcodes;
-    private static final int CAMERA_PERMISSION = 41051;
+    private static int serial;
+    private int permissionCode;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final Runnable timeout = () -> finish(false, "QR scan timed out");
     private Activity activity;
     private Consumer<JSONObject> pending;
     private Dialog dialog;
@@ -122,7 +127,9 @@ public final class QrScanner implements SurfacePlugin {
         pending = complete;
         try {
             if (activity.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                activity.requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA_PERMISSION);
+                permissionCode = 0x7500 | (++serial & 0xff);
+                ui.postDelayed(timeout, 120_000);
+                activity.requestPermissions(new String[]{Manifest.permission.CAMERA}, permissionCode);
             } else {
                 open();
             }
@@ -133,12 +140,24 @@ public final class QrScanner implements SurfacePlugin {
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
-        if (requestCode != CAMERA_PERMISSION || pending == null) return;
-        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) open();
-        else finish(false, "Camera permission was denied");
+        if (requestCode != permissionCode || permissionCode == 0 || pending == null) return;
+        try {
+            if (results.length == 1 && permissions.length == 1 && Manifest.permission.CAMERA.equals(permissions[0])
+                    && results[0] == PackageManager.PERMISSION_GRANTED
+                    && activity.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                open();
+            } else {
+                finish(false, "Camera permission was denied");
+            }
+        } catch (RuntimeException failure) {
+            finish(false, "Unable to start scanner");
+        }
     }
 
     private void open() {
+        permissionCode = 0;
+        ui.removeCallbacks(timeout);
+        ui.postDelayed(timeout, 150_000);
         decoder = Executors.newSingleThreadExecutor();
         dialog = new Dialog(activity, android.R.style.Theme_Material_NoActionBar);
         Dialog current = dialog;
@@ -168,7 +187,9 @@ public final class QrScanner implements SurfacePlugin {
         zoom.setVisibility(View.GONE);
         controls.addView(light);
         controls.addView(zoom);
-        controls.addView(control("Cancel", view -> finish(true, null)));
+        controls.addView(control("Cancel", view -> {
+            if (dialog == current) finish(true, null);
+        }));
         layout.addView(controls, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM));
         preview.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
@@ -212,7 +233,10 @@ public final class QrScanner implements SurfacePlugin {
                 }
             }
             @Override public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int w, int h) {
-                if (dialog == current && camera != null) fit(preview, w, h);
+                if (dialog == current && camera != null) {
+                    try { fit(preview, w, h); }
+                    catch (RuntimeException failure) { finish(false, "Camera is unavailable"); }
+                }
             }
             @Override public void onSurfaceTextureUpdated(SurfaceTexture surface) {}
             @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
@@ -275,23 +299,36 @@ public final class QrScanner implements SurfacePlugin {
 
     private void nextFrame() {
         if (camera == null || pending == null || decoder == null) return;
-        camera.setOneShotPreviewCallback((data, source) -> {
-            if (pending == null || decoder == null || source != camera) return;
-            Consumer<JSONObject> session = pending;
-            Activity host = activity;
-            boolean allFormats = includeBarcodes;
-            int width = frameWidth, height = frameHeight;
-            if (data == null || data.length < width * height) {
-                finish(false, "Camera frame unavailable");
+        try {
+            camera.setOneShotPreviewCallback(this::decodeFrame);
+        } catch (RuntimeException failure) {
+            finish(false, "Camera frame unavailable");
+        }
+    }
+
+    private void decodeFrame(byte[] data, Camera source) {
+        if (pending == null || decoder == null || source != camera) return;
+        Consumer<JSONObject> session = pending;
+        boolean allFormats = includeBarcodes;
+        int width = frameWidth, height = frameHeight;
+        if (data == null || data.length < width * height) {
+            finish(false, "Camera frame unavailable");
+            return;
+        }
+        decoder.execute(() -> {
+            String decoded;
+            try {
+                decoded = Decoder.read(data, width, height, allFormats);
+            } catch (RuntimeException error) {
+                ui.post(() -> {
+                    if (pending == session && source == camera) finish(false, "Cannot decode camera frame");
+                });
                 return;
             }
-            decoder.execute(() -> {
-                String decoded = Decoder.read(data, width, height, allFormats);
-                host.runOnUiThread(() -> {
-                    if (pending != session || source != camera) return;
-                    if (decoded != null) finish(true, decoded);
-                    else nextFrame();
-                });
+            ui.post(() -> {
+                if (pending != session || source != camera) return;
+                if (decoded != null) finish(true, decoded);
+                else nextFrame();
             });
         });
     }
@@ -305,7 +342,7 @@ public final class QrScanner implements SurfacePlugin {
                 current.stopPreview();
             } catch (RuntimeException ignored) {
             } finally {
-                current.release();
+                try { current.release(); } catch (RuntimeException ignored) {}
             }
         }
     }
@@ -315,10 +352,14 @@ public final class QrScanner implements SurfacePlugin {
         finish(true, null);
     }
 
+    @Override public void onHostDestroyed() { finish(true, null); }
+
     private void finish(boolean ok, String value) {
         Consumer<JSONObject> complete = pending;
         if (complete == null) return;
         pending = null;
+        permissionCode = 0;
+        ui.removeCallbacks(timeout);
         activity = null;
         releaseCamera();
         if (decoder != null) {
@@ -328,7 +369,7 @@ public final class QrScanner implements SurfacePlugin {
         if (dialog != null) {
             Dialog current = dialog;
             dialog = null;
-            current.dismiss();
+            try { current.dismiss(); } catch (RuntimeException ignored) {}
         }
         complete.accept(result(ok, value));
     }

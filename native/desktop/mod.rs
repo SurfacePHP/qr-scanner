@@ -61,9 +61,40 @@ type Outcome<T = Value> = Result<T, Box<dyn std::error::Error>>;
 
 fn pick() -> Outcome<Option<std::path::PathBuf>> {
     #[cfg(target_os = "linux")]
-    let output = std::process::Command::new("zenity")
-        .args(["--file-selection", "--title=Choose a file"])
-        .output()?;
+    let output = {
+        use std::os::unix::process::CommandExt;
+        let mut dialog = std::process::Command::new("zenity");
+        let parent = std::process::id();
+        unsafe {
+            dialog.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if libc::getppid() as u32 != parent {
+                    return Err(std::io::Error::from_raw_os_error(libc::EINTR));
+                }
+                Ok(())
+            });
+        }
+        let result = dialog
+            .args([
+                "--file-selection",
+                "--title=Choose an image",
+                "--timeout=300",
+            ])
+            .env("ZENITY_OK", "0")
+            .env("ZENITY_CANCEL", "42")
+            .env("ZENITY_ESC", "42")
+            .env("ZENITY_ERROR", "43")
+            .env("ZENITY_TIMEOUT", "44")
+            .output()?;
+        // GTK diagnostics on stderr are unrelated to the user's decision.
+        match result.status.code() {
+            Some(42) => return Ok(None),
+            Some(44) => return Err("file picker timed out".into()),
+            _ => result,
+        }
+    };
     #[cfg(target_os = "macos")]
     let output = std::process::Command::new("/usr/bin/osascript")
         .args([
@@ -74,14 +105,11 @@ fn pick() -> Outcome<Option<std::path::PathBuf>> {
     #[cfg(windows)]
     let output=std::process::Command::new("powershell.exe").args(["-NoProfile","-STA","-Command",
         "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $d=New-Object Windows.Forms.OpenFileDialog; if ($d.ShowDialog() -eq 'OK') { [Console]::Write($d.FileName) }"]).output()?;
-    if output.status.code() == Some(1) && output.stdout.is_empty() && output.stderr.is_empty() {
-        return Ok(None);
-    }
     if !output.status.success() {
         return Err("file picker unavailable".into());
     }
     let path = String::from_utf8(output.stdout)?;
-    let path = path.trim_end_matches(['\r', '\n']);
+    let path = path.strip_suffix('\n').unwrap_or(&path);
     if path.is_empty() {
         return Ok(None);
     }

@@ -19,9 +19,18 @@
 
 ## Installation
 
+Run `surface plugin add qr-scanner` in a local 1.0.0 project. With Composer
+use the command below.
+
 Android uses ZXing. The development iOS backend uses AVFoundation and
 requires a physical device, camera permission and `NSCameraUsageDescription`.
 It has not yet been verified on hardware. Cancelling the scanner returns `null`.
+The iOS deadline covers permission and capture together (four minutes).
+Backgrounding or interrupting the camera cancels the scan. Camera errors
+and timeouts reject it. Rebuild your iOS app after updating the package.
+The SDK's `tests/apple-callbacks.php --package qr-scanner` checks orientation,
+format filtering, dismissal, permission races and session cleanup with
+synthetic capture events.
 
 ```sh
 composer require surfacephp/qr-scanner
@@ -51,6 +60,12 @@ The plugin requests camera access on demand. Cancellation and leaving the
 foreground resolve to `null`; permission denial and camera errors reject.
 Decoding runs locally. Surface Go forwards only the result to the PHP worker.
 
+Rebuild Android clients with 1.0.0 for the permission deadline
+(120 seconds) and scan deadline (150 seconds after opening). On timeout the
+scanner releases the camera and rejects the request. Ask the user before
+retrying. The SDK's `tests/android-qr.php` provides the synthetic camera image
+for the `scan` case in `tests/android-native-suite.php`.
+
 The Android builder caches ZXing Core 3.5.3 (Apache-2.0) after verifying
 its SHA-256. Run the decoder regression after the first build:
 
@@ -71,3 +86,9 @@ java -cp "$out:$jar" dev.surfacephp.plugins.scanner.DecoderTest
 ## Desktop support
 
 Linux, macOS and Windows: scan a PNG or JPEG selected through a file dialog. This uses local decoding, no webcam or network. Install Zenity on Linux. Cancellation returns null.
+
+Migration to 1.0.0: keep the existing PHP call and handle a rejected
+request for a failed dialog, missing code or invalid image. Desktop images
+are limited to 24 MiB and 6000 pixels per dimension. The Linux picker times
+out after five minutes and treats cancellation separately from GTK diagnostics.
+`tests/linux-actions.php` in the SDK checks both scan modes with a known QR code.

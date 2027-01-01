@@ -1,6 +1,6 @@
 [package]
 name="surface-plugin-qr-scanner-linux"
-version="0.1.0"
+version="1.0.0"
 edition="2021"
 license="MIT"
 
@@ -11,5 +11,6 @@ path="lib.rs"
 
 [dependencies]
 serde_json="1"
+libc="0.2"
 image={version="0.25",default-features=false,features=["jpeg","png"]}
 rxing={version="0.9.4",default-features=false,features=["decoders","full_barcode_format_support","encoding_rs"]}
